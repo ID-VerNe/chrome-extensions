@@ -138,7 +138,7 @@ class WindowManager {
 
         try {
             const tabs = await chrome.tabs.query({ windowId: windowId });
-            const nonNewTabCount = tabs.filter(tab => !tab.url.startsWith('chrome://newtab/')).length;
+            const nonNewTabCount = tabs.filter(tab => !(tab.url || '').startsWith('chrome://newtab/')).length;
 
             if (nonNewTabCount === 0) {
                 logger.info(`窗口 ID=${windowId} 为空（或只包含新标签页），正在关闭。`);

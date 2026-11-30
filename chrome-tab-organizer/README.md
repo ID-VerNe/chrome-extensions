@@ -19,10 +19,13 @@
 chrome-tab-organizer/
 ├── manifest.json              # 扩展清单文件，声明权限、入口、图标等
 ├── background.js              # Service Worker 主文件，注册事件监听器并协调各模块
-├── startup_classifier.js      # 封装全量分类逻辑，负责将标签页分组到不同窗口
 ├── options.html               # 设置页面的 HTML 结构
 ├── options.css                # 设置页面的样式
 ├── options.js                 # 设置页面的交互逻辑，加载/保存配置
+├── package.json               # ESM 配置与测试脚本
+├── hooks/
+│   └── startup_classifier.js  # 全量分类编排，负责将标签页分组到不同窗口
+├── tests/                     # Node 单元测试（node:test）
 ├── icons/
 │   ├── icon16.png             # 16x16 工具栏图标
 │   ├── icon48.png             # 48x48 扩展管理页图标
@@ -47,8 +50,8 @@ chrome-tab-organizer/
 
 ```
 背景层 (Background)
-  background.js          -- 入口与事件调度
-  startup_classifier.js  -- 全量分类编排
+  background.js               -- 入口与事件调度
+  hooks/startup_classifier.js -- 全量分类编排
 
 服务层 (Services)
   classification_service.js  -- 分类规则引擎
@@ -68,7 +71,8 @@ chrome-tab-organizer/
 
 1. **自定义分组规则**：遍历 `customGroups` 数组，如果 URL 匹配某个自定义模式，则用该分组名称作为分类标识符（最高优先级）
 2. **黑名单检查**：如果 URL 匹配黑名单中的任意模式，返回 `null`，该标签页保留在原窗口
-3. **通用分类**：如果以上都不匹配，调用 `getSiteIdentifier()` 根据配置的 `classificationType`（`hostname` 或 `tld`）计算标识符
+3. **`file://` 兜底**：本地文件页只参与自定义分组；未命中时返回 `null`，避免按完整文件路径拆分窗口
+4. **通用分类**：如果以上都不匹配，调用 `getSiteIdentifier()` 根据配置的 `classificationType`（`hostname` 或 `tld`）计算标识符
 
 ```javascript
 // 优先级顺序代码示意（来自 classification_service.js）
@@ -84,7 +88,11 @@ async getClassificationIdentifier(tab) {
     if (!isCustomGroup && this.matchesAnyPattern(tab.url, blacklist)) {
         return null;
     }
-    // 3. 通用网站标识符
+    // 3. file:// 只走自定义分组
+    if (!targetIdentifier && tab.url.startsWith('file://')) {
+        return null;
+    }
+    // 4. 通用网站标识符
     if (!targetIdentifier) {
         targetIdentifier = this.getSiteIdentifier(tab.url, classificationType);
     }
@@ -94,7 +102,7 @@ async getClassificationIdentifier(tab) {
 
 ### 分窗逻辑
 
-`startup_classifier.js` 中的 `runStartupClassification()` 方法分四个阶段执行：
+`hooks/startup_classifier.js` 中的 `runStartupClassification()` 方法分四个阶段执行：
 
 1. **阶段 1 - 遍历计算**：遍历所有标签页（过滤掉 `chrome://`、`about:` 等特殊页面），调用 `getClassificationIdentifier()` 为每个标签页计算分类标识符，按标识符分组存入 `Map<string, Array<Tab>>`
 2. **阶段 2 - 窗口管理**：遍历每个分组，按 `tab.id` 升序排序（`tab.id` 递增反映打开顺序），查找或创建对应窗口，将标签页依次移入
@@ -137,10 +145,20 @@ async getClassificationIdentifier(tab) {
 - 模式：`*://github.com/*`，分组名：`GitHub`
 - 模式：`*://*.youtube.com/*`，分组名：`YouTube`
 - 模式：`*://mail.google.com/*`，分组名：`Gmail`
+- 模式：`file:///*`，分组名：`文件`（需在扩展详情中开启“允许访问文件网址”）
 
 **黑名单规则**：
 - 模式：`*://*.google.com/maps/*`  —— 地图页面不被分类
 - 模式：`*://localhost:*/*`  —— 本地开发环境不被分类
+
+### 测试
+
+```bash
+cd chrome-tab-organizer
+npm test
+```
+
+测试基于 Node.js 内置 `node:test`，覆盖 URL 模式匹配、file:// 分组、黑名单、未匹配兜底以及 undefined URL 的防护逻辑。
 
 ## 关键实现细节
 
@@ -151,7 +169,7 @@ async getClassificationIdentifier(tab) {
 - **Hostname 模式**：直接返回 `url.hostname`，例如 `https://www.google.com/search?q=test` 的标识符是 `www.google.com`
 - **TLD 模式**：通过 `getTld()` 函数取 hostname 的最后两部分，例如 `www.google.com` 的标识符是 `google.com`，这意味着 `mail.google.com` 和 `www.google.com` 会被分到同一窗口
 
-对于特殊协议（`chrome://`、`file://`、`data:`），函数会构造特殊的标识符，例如 `chrome://extensions/` 的标识符是 `chrome://extensions`。`data:` URL 还会尝试提取其中的 MIME 类型作为标识符。
+对于特殊协议（`chrome://`、`file://`、`data:`），函数会构造特殊的标识符，例如 `chrome://extensions/` 的标识符是 `chrome://extensions`。不过分类服务对未命中自定义分组的 `file://` 标签页会直接返回 `null`，避免按完整文件路径一文件一窗口。
 
 注意：当前 TLD 实现是简化的，对于 `co.uk`、`com.cn` 等二级公共后缀，简单的 `parts.slice(-2)` 方式无法正确识别。如果需要精确的 TLD 解析，建议引入公共后缀列表（Public Suffix List）库。
 
