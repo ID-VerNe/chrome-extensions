@@ -10,6 +10,23 @@ import { windowManager } from '../services/window_manager.js'; // 引入 windowM
 const logger = new Logger('StartupClassifier');
 
 /**
+ * 允许参与全量分类的 URL 协议前缀。
+ * file:// 需要扩展在 chrome://extensions 中开启“允许访问文件网址”，否则 URL 对扩展不可见。
+ * @type {string[]}
+ */
+const CLASSIFIABLE_URL_PREFIXES = ['http://', 'https://', 'file://'];
+
+/**
+ * 判断标签页 URL 是否属于可分类范围。
+ * 仅处理 http/https/file，其余（chrome://、about:、chrome-extension:// 等）跳过。
+ * @param {string} url - 标签页 URL。
+ * @returns {boolean} 是否可分类。
+ */
+export function isClassifiableUrl(url) {
+    return Boolean(url) && CLASSIFIABLE_URL_PREFIXES.some(prefix => url.startsWith(prefix));
+}
+
+/**
  * StartupClassifier 类负责在扩展程序启动或安装时执行全量标签页分类。
  */
 class StartupClassifier {
@@ -45,8 +62,8 @@ class StartupClassifier {
         try {
             let allTabs = await this.tabManager.getAllTabs();
 
-            // 过滤掉特殊页面 (chrome://, about:, etc.)
-            const filteredTabs = allTabs.filter(tab => tab.url && (tab.url.startsWith('http://') || tab.url.startsWith('https://')));
+            // 过滤掉不可分类的内部页面 (chrome://、about: 等)
+            const filteredTabs = allTabs.filter(tab => isClassifiableUrl(tab.url));
             const ignoredCount = allTabs.length - filteredTabs.length;
             if (ignoredCount > 0) {
                 logger.info(`已忽略 ${ignoredCount} 个特殊页面 (如 chrome://)。`);

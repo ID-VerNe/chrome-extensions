@@ -49,7 +49,7 @@ class TabManager {
 
             // 检查新窗口是否包含默认的新标签页，并关闭它
             if (newWindow.tabs && newWindow.tabs.length > 1) {
-                const defaultNewTab = newWindow.tabs.find(tab => tab.id !== tabId && tab.url.startsWith('chrome://newtab/'));
+                const defaultNewTab = newWindow.tabs.find(tab => tab.id !== tabId && (tab.url || '').startsWith('chrome://newtab/'));
                 if (defaultNewTab) {
                     logger.debug(`关闭新窗口中默认的新标签页 ID=${defaultNewTab.id}`);
                     await chrome.tabs.remove(defaultNewTab.id);

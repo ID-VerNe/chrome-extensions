@@ -66,7 +66,14 @@ class ClassificationService {
             return null; // 匹配黑名单，不分类
         }
 
-        // 3. 获取通用网站标识符
+        // 3. file:// 标签页只参与自定义分组，未匹配时保留在原窗口。
+        // 否则 getSiteIdentifier() 会按完整文件路径生成标识符，导致一个文件一个窗口。
+        if (!targetIdentifier && tab.url.startsWith('file://')) {
+            logger.debug(`标签页 ID=${tab.id} 为本地文件且未匹配自定义分组，保持原窗口。`);
+            return null;
+        }
+
+        // 4. 获取通用网站标识符
         if (!targetIdentifier) {
             targetIdentifier = this.getSiteIdentifier(tab.url, classificationType);
             if (!targetIdentifier) {
